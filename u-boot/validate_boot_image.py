@@ -6,10 +6,12 @@ import zlib
 from pathlib import Path
 
 PAGE = 4096
-KERNEL_ADDR = 0x80008000
-TAGS_ADDR = 0x80000100
+KERNEL_ADDR = 0xA0080000
+TAGS_ADDR = 0xA0000100
 RAMDISK_ADDR = 0xA1000000
-DTB_ADDR = 0x81F00000
+DTB_ADDR = 0xA0F00000
+PAYLOAD_BASE = 0xC8000000
+PAYLOAD_WINDOW = 0x04000000  # U-Boot reserves the full 64 MiB before copying XNUP
 
 
 def align(value, alignment):
@@ -23,6 +25,35 @@ def inside_bank(start, end):
         (0x180000000, 0x280000000),
     )
     return any(start >= low and end <= high for low, high in banks)
+
+
+# Fixed reservations observed in the Moto G34 SM6375 Device Tree. Dynamic
+# pools with runtime-assigned bases are intentionally not guessed here.
+RESERVED_RANGES = (
+    ("hyp", 0x80000000, 0x80600000),
+    ("xbl-aop", 0x80700000, 0x80800000),
+    ("xbl-uefi", 0x80880000, 0x80894000),
+    ("smem", 0x80900000, 0x80B00000),
+    ("firmware", 0x80B00000, 0x80C00000),
+    ("cdsp-secure-heap", 0x80C00000, 0x82A00000),
+    ("splash", 0x85200000, 0x85E00000),
+    ("dfps-data", 0x85E00000, 0x85F00000),
+    ("pil-wlan", 0x86500000, 0x86700000),
+    ("pil-adsp", 0x86700000, 0x88700000),
+    ("pil-cdsp", 0x88700000, 0x8A500000),
+    ("pil-video", 0x8A500000, 0x8AA00000),
+    ("pil-ipa-fw", 0x8AA00000, 0x8AA10000),
+    ("pil-ipa-gsi", 0x8AA10000, 0x8AA1A000),
+    ("pil-gpu-ucode", 0x8AA1A000, 0x8AA1C000),
+    ("pil-mpss-wlan", 0x8B800000, 0x9B800000),
+    ("removed-memory", 0xC0000000, 0xC7100000),
+    ("rmtfs", 0xF3900000, 0xF3B80000),
+    ("debug", 0xFFB00000, 0xFFBC0000),
+    ("last-log", 0xFFBC0000, 0xFFC40000),
+    ("cmdline", 0xFFD00000, 0xFFD01000),
+    # Conservative block from recovery /proc/iomem and the Stage1 ABL FDT capture.
+    ("recovery-observed-reserved", 0xF0800000, 0xF3000000),
+)
 
 
 def main():
@@ -67,6 +98,12 @@ def main():
     dtb = blob[dtb_off:dtb_off + dtb_size]
     if len(kernel) < 64 or kernel[0x38:0x3c] != b"ARM\x64":
         raise SystemExit("FAIL: kernel section is not a raw AArch64 Image")
+    text_offset, image_size = struct.unpack_from("<QQ", kernel, 8)
+    if not image_size or image_size < kernel_size:
+        raise SystemExit(
+            f"FAIL: AArch64 Image memory size {image_size:#x} is smaller than "
+            f"the packaged kernel section {kernel_size:#x}"
+        )
     if ramdisk[:4] != b"HKUB":
         raise SystemExit("FAIL: ramdisk is not an HKUB container")
     if dtb[:4] != b"\xd0\x0d\xfe\xed" or struct.unpack_from(">I", dtb, 4)[0] != dtb_size:
@@ -98,24 +135,38 @@ def main():
     if args.require_payload and not payload_found:
         raise SystemExit("FAIL: HKUB XNUP payload entry is missing")
 
+    # The ARM64 Image header's image_size includes the in-memory image/BSS
+    # footprint, which can exceed the bytes stored in Android's kernel section.
     ranges = [
-        ("kernel", kernel_addr, kernel_addr + kernel_size),
+        ("kernel", kernel_addr, kernel_addr + max(kernel_size, image_size)),
         ("ramdisk", ramdisk_addr, ramdisk_addr + ramdisk_size),
         ("dtb", dtb_addr, dtb_addr + dtb_size),
+        # The loader reads XNUP from this fixed window; U-Boot reserves all 64 MiB before copying.
+        ("payload-window", PAYLOAD_BASE, PAYLOAD_BASE + PAYLOAD_WINDOW),
     ]
+    violations = []
     for name, start, end in ranges:
         if not inside_bank(start, end):
-            raise SystemExit(f"FAIL: {name} range is outside known DRAM banks")
+            violations.append(f"{name} range [{start:#x}, {end:#x}) is outside known DRAM banks")
+        for reserved_name, reserved_start, reserved_end in RESERVED_RANGES:
+            if start < reserved_end and reserved_start < end:
+                violations.append(
+                    f"{name} range [{start:#x}, {end:#x}) overlaps "
+                    f"reserved {reserved_name} [{reserved_start:#x}, {reserved_end:#x})"
+                )
+    if violations:
+        raise SystemExit("FAIL: unsafe declared memory ranges:\n  " + "\n  ".join(violations))
     for i, (name_a, start_a, end_a) in enumerate(ranges):
         for name_b, start_b, end_b in ranges[i + 1:]:
             if start_a < end_b and start_b < end_a:
                 raise SystemExit(f"FAIL: {name_a} overlaps {name_b}")
 
     print(
-        f"PASS: Android boot v2; kernel={kernel_size} @ {kernel_addr:#x}; "
+        f"PASS: Android boot v2; kernel={kernel_size} bytes/{image_size} in-memory @ {kernel_addr:#x}; "
         f"HKUB={ramdisk_size} @ {ramdisk_addr:#x}; DTB={dtb_size} @ {dtb_addr:#x}; "
         f"entries={count}; payload={'yes' if payload_found else 'no'}"
     )
+    print("WARNING: dynamic pool bases and ABL's temporary buffers are not validated")
 
 
 if __name__ == "__main__":

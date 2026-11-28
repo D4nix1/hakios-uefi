@@ -9,9 +9,10 @@ Pure arithmetic over MEASURED data, never touches a device:
   * KERNEL_BASE: the recovery kernel (Linux 5.4, text_offset 0x80000) sits at 0xa0080000 in that /proc/iomem, so the
     ABL put the "kernel" at 0xa0000000 + 0x80000 (this is also U-Boot's CONFIG_SYS_LOAD_ADDR for this board).
 
-What this does NOT know: the memory map the ABL hands to U-Boot at run time (the recovery map is Linux's view, not
-that one), the ABL's own temporary buffers, and dynamic pools whose base Linux picks. Treat the output as a placement
-that satisfies every KNOWN constraint, to be confirmed against the live handoff map.
+The live ABL FDT was observed in the user's Stage1 probe capture: its three RAM banks and fixed
+reserved-memory entries agree with the device-tree capture. The exact U-Boot load/entry contract,
+the ABL's temporary buffers, and physical bases for dynamic pools are still unknown. Treat this as a
+placement satisfying the known fixed constraints, not as proof that every runtime allocation is clear.
 """
 import json
 import sys
@@ -36,7 +37,7 @@ FIXED_RESERVED = (
     ("pil-cdsp", 0x88700000, 0x8A500000), ("pil-video", 0x8A500000, 0x8AA00000),
     ("pil-ipa-fw", 0x8AA00000, 0x8AA10000), ("pil-ipa-gsi", 0x8AA10000, 0x8AA1A000),
     ("pil-gpu-ucode", 0x8AA1A000, 0x8AA1C000), ("pil-mpss-wlan", 0x8B800000, 0x9B800000),
-    ("removed-memory", 0xC0000000, 0xC5100000), ("rmtfs", 0xF3900000, 0xF3B80000),
+    ("removed-memory", 0xC0000000, 0xC7100000), ("rmtfs", 0xF3900000, 0xF3B80000),
     ("debug", 0xFFB00000, 0xFFBC0000), ("last-log", 0xFFBC0000, 0xFFC40000),
     ("cmdline", 0xFFD00000, 0xFFD01000),
     ("recovery-observed-reserved", 0xF0800000, 0xF3000000),
@@ -128,7 +129,7 @@ def main():
     print("U-Boot:", {k: hex(v) for k, v in result["uboot"].items()})
     for name, (start, end) in result["pieces"].items():
         print(f"  {name:15} {start:#012x} .. {end:#012x}  ({(end - start) / MiB:.2f} MiB)")
-    print("PROBLEMS:" if problems else "no known constraint violated (the live ABL handoff map is NOT known)")
+    print("PROBLEMS:" if problems else "no known fixed constraint violated (dynamic pool bases and U-Boot entry placement remain unverified)")
     for line in problems:
         print("  -", line)
     return 1 if problems else 0

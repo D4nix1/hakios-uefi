@@ -61,6 +61,18 @@ class MemoryPlan(unittest.TestCase):
             self.skipTest("this validator has no RESERVED_RANGES yet")
         self.assertEqual(set(theirs), set(plan.FIXED_RESERVED), "the two reservation tables drifted apart")
 
+    def test_the_packer_and_validator_use_the_planned_addresses(self):
+        import pack
+        import validate_boot_image as validator
+        result = plan.plan()
+        self.assertEqual(pack.KERNEL_ADDR, result["kernel_addr"])
+        self.assertEqual(pack.TAGS_ADDR, result["tags_addr"])
+        self.assertEqual(pack.RAMDISK_ADDR, result["ramdisk_addr"])
+        self.assertEqual(pack.DTB_ADDR, result["dtb_addr"])
+        self.assertEqual(validator.PAYLOAD_BASE, result["payload_base"])
+        self.assertEqual(validator.KERNEL_ADDR, pack.KERNEL_ADDR)
+        self.assertEqual(validator.DTB_ADDR, pack.DTB_ADDR)
+
 
 if __name__ == "__main__":
     unittest.main(argv=sys.argv[:1] + ["-v"])

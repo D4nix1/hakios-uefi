@@ -38,7 +38,7 @@
 #include <linux/string.h>
 #include "hakios.h"
 
-#define PAYLOAD_BASE		0xF0000000UL
+#define PAYLOAD_BASE		0xC8000000UL
 #define PAYLOAD_MAX		(SZ_64M - SZ_1M)	/* the last MiB of the 64 is the kernel's panic log */
 #define XNUP_MAGIC		0x50554E58		/* "XNUP" */
 #define HKUB_MAGIC		0x42554B48		/* "HKUB" */
