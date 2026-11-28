@@ -7,6 +7,8 @@ from pathlib import Path
 
 PAGE = 4096
 KERNEL_ADDR = 0xA0080000
+KERNEL_BASE = 0xA0000000
+EXPECTED_TEXT_OFFSET = 0x80000
 TAGS_ADDR = 0xA0000100
 RAMDISK_ADDR = 0xA1000000
 DTB_ADDR = 0xA0F00000
@@ -99,6 +101,11 @@ def main():
     if len(kernel) < 64 or kernel[0x38:0x3c] != b"ARM\x64":
         raise SystemExit("FAIL: kernel section is not a raw AArch64 Image")
     text_offset, image_size = struct.unpack_from("<QQ", kernel, 8)
+    if text_offset != EXPECTED_TEXT_OFFSET or kernel_addr != KERNEL_BASE + text_offset:
+        raise SystemExit(
+            f"FAIL: ARM64 Image text_offset {text_offset:#x} does not match planned "
+            f"{EXPECTED_TEXT_OFFSET:#x} / kernel address {kernel_addr:#x}"
+        )
     if not image_size or image_size < kernel_size:
         raise SystemExit(
             f"FAIL: AArch64 Image memory size {image_size:#x} is smaller than "

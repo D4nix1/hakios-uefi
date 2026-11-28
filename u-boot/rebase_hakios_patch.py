@@ -106,6 +106,20 @@ insert_before(
     "obj-$(CONFIG_CLK_QCOM_SM6375)",
 )
 
+# Let a Snapdragon defconfig override the ARM64 Linux Image header's base.
+# Without this prompt Kconfig silently drops the defconfig assignment and
+# keeps Snapdragon's 0x80000000 default, producing a bogus large text_offset.
+snapdragon_kconfig = root / "arch/arm/mach-snapdragon/Kconfig"
+snapdragon_text = snapdragon_kconfig.read_text(encoding="utf-8")
+old = "config LNX_KRNL_IMG_TEXT_OFFSET_BASE\n\tdefault 0x80000000"
+new = ('config LNX_KRNL_IMG_TEXT_OFFSET_BASE\n'
+       '\thex "ARM64 Image header text offset base"\n'
+       '\tdefault 0x80000000')
+if new not in snapdragon_text:
+    if old not in snapdragon_text:
+        raise SystemExit("arch/arm/mach-snapdragon/Kconfig: expected LNX header-base default not found")
+    snapdragon_kconfig.write_text(snapdragon_text.replace(old, new, 1), encoding="utf-8", newline="\n")
+
 # MSYS2/UCRT opens files in text mode unless O_BINARY is requested. fixdep
 # compares read()'s byte count with stat().st_size, so CRLF translation made
 # the host build fail with "fixdep: read: No error".

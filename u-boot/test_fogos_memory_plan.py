@@ -70,6 +70,7 @@ class MemoryPlan(unittest.TestCase):
         self.assertEqual(pack.RAMDISK_ADDR, result["ramdisk_addr"])
         self.assertEqual(pack.DTB_ADDR, result["dtb_addr"])
         self.assertEqual(validator.PAYLOAD_BASE, result["payload_base"])
+        self.assertEqual(validator.EXPECTED_TEXT_OFFSET, plan.TEXT_OFFSET)
         self.assertEqual(validator.KERNEL_ADDR, pack.KERNEL_ADDR)
         self.assertEqual(validator.DTB_ADDR, pack.DTB_ADDR)
 
