@@ -83,6 +83,12 @@ def main():
     ub = a.u_boot.read_bytes()
     if len(ub) < 64 or ub[0x38:0x3C] != b"ARM\x64":
         p.error(f"{a.u_boot} is not an AArch64 Linux image (expected ARMd header)")
+    text_offset, image_size = struct.unpack_from("<QQ", ub, 8)
+    if text_offset != 0x80000 or image_size < len(ub):
+        p.error(
+            f"U-Boot Image header is inconsistent with fogos placement: "
+            f"text_offset={text_offset:#x}, image_size={image_size:#x}, file_size={len(ub):#x}"
+        )
     loader = a.loader.read_bytes()
     if not loader.startswith(b"MZ"):
         p.error(f"{a.loader} is not a UEFI application")

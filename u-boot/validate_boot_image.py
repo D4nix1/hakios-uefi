@@ -99,6 +99,8 @@ def main():
     if len(kernel) < 64 or kernel[0x38:0x3c] != b"ARM\x64":
         raise SystemExit("FAIL: kernel section is not a raw AArch64 Image")
     text_offset, image_size = struct.unpack_from("<QQ", kernel, 8)
+    if text_offset != 0x80000:
+        raise SystemExit(f"FAIL: expected ARM64 text_offset 0x80000; got {text_offset:#x}")
     if not image_size or image_size < kernel_size:
         raise SystemExit(
             f"FAIL: AArch64 Image memory size {image_size:#x} is smaller than "

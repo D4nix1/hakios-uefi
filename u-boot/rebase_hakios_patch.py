@@ -86,6 +86,16 @@ insert_before(
     "efi_hakios_usb_register();",
 )
 
+# Snapdragon's hidden Kconfig default assumes the generic 0x80000000 image
+# base. Fogos links U-Boot at 0xA0080000, so emit the observed 0x80000 offset
+# from the 0xA0000000 base in the ARM64 Image header.
+insert_before(
+    "arch/arm/mach-snapdragon/Kconfig",
+    "\tdefault 0x80000000\n",
+    "\tdefault 0xA0000000 if TEXT_BASE = 0xA0080000\n",
+    "default 0xA0000000 if TEXT_BASE = 0xA0080000",
+)
+
 # MSYS2/UCRT opens files in text mode unless O_BINARY is requested. fixdep
 # compares read()'s byte count with stat().st_size, so CRLF translation made
 # the host build fail with "fixdep: read: No error".
