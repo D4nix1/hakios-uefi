@@ -33,6 +33,7 @@
 #include <linux/delay.h>
 #include <mapmem.h>
 #include <u-boot/crc.h>
+#include <asm/io.h>
 #include <asm/cache.h>
 #include <asm/system.h>
 #include <watchdog.h>
