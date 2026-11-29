@@ -38,7 +38,7 @@
 #include <linux/string.h>
 #include "hakios.h"
 
-#define PAYLOAD_BASE		0xF0000000UL
+#define PAYLOAD_BASE		0xC8000000UL
 #define PAYLOAD_MAX		(SZ_64M - SZ_1M)	/* the last MiB of the 64 is the kernel's panic log */
 #define XNUP_MAGIC		0x50554E58		/* "XNUP" */
 #define HKUB_MAGIC		0x42554B48		/* "HKUB" */
@@ -129,7 +129,7 @@ static int take_payload(const void *data, ulong size)
 		return -E2BIG;
 	}
 	/*
-	 * The device tree keeps PAYLOAD_BASE reserved (hakios-payload@f0000000), so this succeeds only on a U-Boot
+	 * The LMB reservation below protects the full payload window before any bytes are copied, so this succeeds only on a U-Boot
 	 * that does not: then nothing else took it either.
 	 */
 	lmb_alloc_mem(LMB_MEM_ALLOC_ADDR, 0, &addr, SZ_64M, LMB_NONE);
@@ -256,7 +256,8 @@ static int do_hakios_load(struct cmd_tbl *cmdtp, int flag, int argc, char *const
 
 static int do_hakios_boot(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
 {
-	char cmd[64];
+	char cmd[96];
+	phys_addr_t fdt_addr;
 
 	if (!loader_size) {
 		printf("[oosexgang] hakios: no loader in memory (hakios load first)\n");
@@ -264,7 +265,16 @@ static int do_hakios_boot(struct cmd_tbl *cmdtp, int flag, int argc, char *const
 	}
 	if (*(const u32 *)map_sysmem(PAYLOAD_BASE, 4) != XNUP_MAGIC)
 		printf("[oosexgang] hakios: no payload at %#lx: the loader looks for one on its volume\n", PAYLOAD_BASE);
-	snprintf(cmd, sizeof(cmd), "bootefi %llx:%lx", (unsigned long long)loader_addr, loader_size);
+	/* Keep ABL's complete hardware description for the EFI loader. */
+	fdt_addr = get_prev_bl_fdt_addr();
+	if (fdt_addr && !fdt_check_header(map_sysmem(fdt_addr, 0))) {
+		snprintf(cmd, sizeof(cmd), "bootefi %llx:%lx %llx",
+			 (unsigned long long)loader_addr, loader_size,
+			 (unsigned long long)fdt_addr);
+	} else {
+		snprintf(cmd, sizeof(cmd), "bootefi %llx:%lx",
+			 (unsigned long long)loader_addr, loader_size);
+	}
 	return run_command(cmd, 0) ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
 }
 
@@ -314,7 +324,7 @@ U_BOOT_CMD(hakios, 4, 0, do_hakios,
 	"start the HakiOS loader from memory",
 	"load [fastboot | addr [size]] - take an HKUB container, an XNUP payload or loader.efi\n"
 	"    (default: the previous bootloader's ramdisk; fastboot: what fastboot stage sent last)\n"
-	"hakios boot - start the loader (bootefi), with the payload at 0xf0000000\n"
+	"hakios boot - start the loader (bootefi), with the payload at 0xc8000000\n"
 	"hakios info - what is in memory\n"
 	"hakios sum PART [BLOCK COUNT] - the sha256 of a partition's blocks (all of them by default)\n"
 );
