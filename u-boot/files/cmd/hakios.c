@@ -23,6 +23,7 @@
 
 #include <command.h>
 #include <cpu_func.h>
+#include <dm.h>
 #include <env.h>
 #include <fdt_support.h>
 #include <fdtdec.h>
@@ -35,6 +36,7 @@
 #include <asm/cache.h>
 #include <asm/system.h>
 #include <watchdog.h>
+#include <wdt.h>
 #include <linux/errno.h>
 #include <linux/libfdt.h>
 #include <linux/sizes.h>
@@ -290,13 +292,22 @@ static int do_hakios_boot(struct cmd_tbl *cmdtp, int flag, int argc, char *const
 
 #ifdef FOGOS_UBOOT_HOLD
 	/* Isolate U-Boot from the EFI transition: this build stops here and never
-	 * calls bootefi or XNU. Keep the condition volatile so linker-visible
-	 * assembly references elsewhere in this command module remain live. */
+	 * calls bootefi or XNU. Stop the inherited Qualcomm watchdog explicitly;
+	 * the legacy WATCHDOG_RESET() macro is a no-op in this board profile.
+	 * Keep the condition volatile so linker-visible assembly references
+	 * elsewhere in this command module remain live. */
 	volatile int diagnostic_hold = 1;
 	if (diagnostic_hold) {
-		printf("[oosexgang] DIAGNOSTIC HOLD: U-Boot command reached; EFI and XNU were NOT started\n");
+		struct udevice *wdt = NULL;
+		int wdt_ret = uclass_get_device(UCLASS_WDT, 0, &wdt);
+
+		if (!wdt_ret)
+			wdt_ret = wdt_stop(wdt);
+		printf("[oosexgang] DIAGNOSTIC HOLD: U-Boot command reached; WDT stop status %d; EFI and XNU were NOT started\n",
+		       wdt_ret);
 		for (;;) {
-			WATCHDOG_RESET();
+			if (wdt_ret && wdt)
+				wdt_reset(wdt);
 			udelay(100000);
 		}
 	}
