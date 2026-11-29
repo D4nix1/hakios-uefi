@@ -26,12 +26,15 @@
 #include <env.h>
 #include <fdt_support.h>
 #include <fdtdec.h>
+#include <initcall.h>
 #include <init.h>
 #include <lmb.h>
+#include <linux/delay.h>
 #include <mapmem.h>
 #include <u-boot/crc.h>
 #include <asm/cache.h>
 #include <asm/system.h>
+#include <watchdog.h>
 #include <linux/errno.h>
 #include <linux/libfdt.h>
 #include <linux/sizes.h>
@@ -284,6 +287,20 @@ static int do_hakios_boot(struct cmd_tbl *cmdtp, int flag, int argc, char *const
 {
 	char cmd[96];
 	phys_addr_t fdt_addr;
+
+#ifdef FOGOS_UBOOT_HOLD
+	/* Isolate U-Boot from the EFI transition: this build stops here and never
+	 * calls bootefi or XNU. Keep the condition volatile so linker-visible
+	 * assembly references elsewhere in this command module remain live. */
+	volatile int diagnostic_hold = 1;
+	if (diagnostic_hold) {
+		printf("[oosexgang] DIAGNOSTIC HOLD: U-Boot command reached; EFI and XNU were NOT started\n");
+		for (;;) {
+			WATCHDOG_RESET();
+			udelay(100000);
+		}
+	}
+#endif
 
 	if (!loader_size) {
 		printf("[oosexgang] hakios: no loader in memory (hakios load first)\n");
