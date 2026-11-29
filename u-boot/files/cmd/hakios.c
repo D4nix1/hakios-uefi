@@ -292,22 +292,21 @@ static int do_hakios_boot(struct cmd_tbl *cmdtp, int flag, int argc, char *const
 
 #ifdef FOGOS_UBOOT_HOLD
 	/* Isolate U-Boot from the EFI transition: this build stops here and never
-	 * calls bootefi or XNU. Stop the inherited Qualcomm watchdog explicitly;
-	 * the legacy WATCHDOG_RESET() macro is a no-op in this board profile.
+	 * calls bootefi or XNU. The board's live ABL FDT describes the AP watchdog
+	 * as qcom,msm-watchdog at 0x0f410000, which the generic qcom,kpss-wdt driver
+	 * does not bind to. Disable its WDT0_EN register directly (offset 0x08),
+	 * then read it back so this hold probe cannot silently expire under the
+	 * inherited watchdog. The legacy WATCHDOG_RESET() macro is a no-op here.
 	 * Keep the condition volatile so linker-visible assembly references
 	 * elsewhere in this command module remain live. */
 	volatile int diagnostic_hold = 1;
 	if (diagnostic_hold) {
-		struct udevice *wdt = NULL;
-		int wdt_ret = uclass_get_device(UCLASS_WDT, 0, &wdt);
-
-		if (!wdt_ret)
-			wdt_ret = wdt_stop(wdt);
-		printf("[oosexgang] DIAGNOSTIC HOLD: U-Boot command reached; WDT stop status %d; EFI and XNU were NOT started\n",
-		       wdt_ret);
+		const phys_addr_t wdt_en = 0x0f410008;
+		writel(0, (void __iomem *)wdt_en);
+		mb();
+		printf("[oosexgang] DIAGNOSTIC HOLD: U-Boot command reached; msm-watchdog EN=%08x; EFI and XNU were NOT started\n",
+		       readl((void __iomem *)wdt_en));
 		for (;;) {
-			if (wdt_ret && wdt)
-				wdt_reset(wdt);
 			udelay(100000);
 		}
 	}
