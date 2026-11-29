@@ -62,17 +62,34 @@ struct hkub_entry {
 static phys_addr_t loader_addr;
 static ulong loader_size, loader_room, payload_size;
 
+/* Validate and retain the complete device tree passed by the bootloader before U-Boot. */
+static phys_addr_t previous_boot_fdt_addr(void)
+{
+	phys_addr_t addr = get_prev_bl_fdt_addr();
+	const void *fdt;
+
+	if (!addr) {
+		printf("[oosexgang] hakios: no device tree from the bootloader before U-Boot\n");
+		return 0;
+	}
+	fdt = map_sysmem(addr, 0);
+	if (fdt_check_header(fdt)) {
+		printf("[oosexgang] hakios: previous bootloader device tree is invalid\n");
+		return 0;
+	}
+	return addr;
+}
+
 /* initrd passed in the previous bootloader's FDT (U-Boot keeps its address in get_prev_bl_fdt_addr()) */
 static int previous_boot_ramdisk(ulong *start, ulong *size)
 {
-	const void *fdt = (const void *)get_prev_bl_fdt_addr();
+	phys_addr_t fdt_addr = previous_boot_fdt_addr();
+	const void *fdt = fdt_addr ? map_sysmem(fdt_addr, 0) : NULL;
 	u64 lo, hi;
 	int node;
 
-	if (!fdt || fdt_check_header(fdt)) {
-	printf("[oosexgang] hakios: no device tree from the bootloader before U-Boot\n");
+	if (!fdt)
 		return -ENOENT;
-	}
 	node = fdt_path_offset(fdt, "/chosen");
 	if (node < 0)
 		return -ENOENT;
@@ -265,16 +282,17 @@ static int do_hakios_boot(struct cmd_tbl *cmdtp, int flag, int argc, char *const
 	}
 	if (*(const u32 *)map_sysmem(PAYLOAD_BASE, 4) != XNUP_MAGIC)
 		printf("[oosexgang] hakios: no payload at %#lx: the loader looks for one on its volume\n", PAYLOAD_BASE);
-	/* Keep ABL's complete hardware description for the EFI loader. */
-	fdt_addr = get_prev_bl_fdt_addr();
-	if (fdt_addr && !fdt_check_header(map_sysmem(fdt_addr, 0))) {
-		snprintf(cmd, sizeof(cmd), "bootefi %llx:%lx %llx",
-			 (unsigned long long)loader_addr, loader_size,
-			 (unsigned long long)fdt_addr);
-	} else {
-		snprintf(cmd, sizeof(cmd), "bootefi %llx:%lx",
-			 (unsigned long long)loader_addr, loader_size);
+	fdt_addr = previous_boot_fdt_addr();
+	if (!fdt_addr) {
+		printf("[oosexgang] hakios: refusing EFI start without the ABL device tree\n");
+		return CMD_RET_FAILURE;
 	}
+	printf("[oosexgang] hakios: starting EFI loader with previous-bootloader FDT at %#llx\n",
+	       (unsigned long long)fdt_addr);
+	/* With no initrd:size argument, bootefi parses this second argument as the FDT address. */
+	snprintf(cmd, sizeof(cmd), "bootefi %llx:%lx %llx",
+		 (unsigned long long)loader_addr, loader_size,
+		 (unsigned long long)fdt_addr);
 	return run_command(cmd, 0) ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
 }
 
